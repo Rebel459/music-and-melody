@@ -1,5 +1,6 @@
 package net.rebel459.music_and_melody.client.util;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.WinScreen;
@@ -17,6 +18,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.random.WeightedList;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -28,6 +30,7 @@ import net.rebel459.music_and_melody.config.MaMDataConfig;
 import net.rebel459.unified.api.client.helper.ClientStructureReceiver;
 import net.rebel459.unified.api.core.UnifiedPlatform;
 import net.rebel459.unified.api.util.VanillaVersion;
+import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.BooleanSupplier;
@@ -698,6 +701,7 @@ public class EventHelper {
                 case MENU -> result(client.level == null && !(client.screen instanceof WinScreen));
                 case CREDITS -> result(client.screen instanceof WinScreen);
                 case END_PORTAL_LIT -> result(level != null, EventHelper::isEndPortalFilled);
+                case HARDCORE -> result(level != null && level.getServer() != null, () -> level.getServer().isHardcore());
             };
             case BELOW_Y -> result(player != null, () -> player.blockPosition().getY() < condition.intValue().get());
             case BELOW_VERSION -> result(VanillaVersion.parse(condition.stringValue().get()).compareTo(VanillaVersion.getVanillaVersion()) > 0);
@@ -709,7 +713,49 @@ public class EventHelper {
             case RIDDEN_ENTITY_TAG -> result(player != null, () -> player.getVehicle() != null && player.getVehicle().is(TagKey.create(Registries.ENTITY_TYPE, condition.idValue().get())));
             case PVE_SCORE -> result(player != null, () -> CombatStatus.PvE.inCombat(condition.intValue().get()));
             case PVP_SCORE -> result(player != null, () -> CombatStatus.PvP.inCombat(condition.intValue().get()));
+            case DIFFICULTY -> result(level != null, () -> switch (condition.difficultyValue().get()) {
+                case PEACEFUL -> level.getDifficulty() == Difficulty.PEACEFUL;
+                case EASY -> level.getDifficulty() == Difficulty.EASY;
+                case NORMAL -> level.getDifficulty() == Difficulty.NORMAL;
+                case HARD -> level.getDifficulty() == Difficulty.HARD;
+            });
+            case NEAR_POSITION -> {
+                NearPosition position = NearPosition.parse(condition.stringValue().get());
+                yield result(player != null && position != null, () -> position.contains(player.getX(), player.getZ()));
+            }
         };
+    }
+
+    public static List<Either<Integer, String>> parse(String value) {
+        if (value.isBlank()) return List.of();
+
+        List<Either<Integer, String>> arguments = new ArrayList<>();
+        for (String part : value.split(",", -1)) {
+            String argument = part.trim();
+            try {
+                arguments.add(Either.left(Integer.parseInt(argument)));
+            } catch (NumberFormatException exception) {
+                arguments.add(Either.right(argument));
+            }
+        }
+        return arguments;
+    }
+
+    public record NearPosition(int x, int z, int radius) {
+        public static @Nullable NearPosition parse(String value) {
+            List<Either<Integer, String>> arguments = EventHelper.parse(value);
+            if (arguments.size() != 3 || arguments.stream().anyMatch(argument -> argument.left().isEmpty())) return null;
+            int x = arguments.get(0).left().get();
+            int z = arguments.get(1).left().get();
+            int radius = arguments.get(2).left().get();
+            return radius < 0 ? null : new NearPosition(x, z, radius);
+        }
+
+        public boolean contains(double playerX, double playerZ) {
+            double dx = playerX - (this.x + 0.5);
+            double dz = playerZ - (this.z + 0.5);
+            return dx * dx + dz * dz <= (double) this.radius * this.radius;
+        }
     }
 
     private static ConditionResult result(boolean matches) {
