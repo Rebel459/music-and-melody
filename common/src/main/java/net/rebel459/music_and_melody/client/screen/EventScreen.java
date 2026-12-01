@@ -761,10 +761,10 @@ public class EventScreen extends Screen {
         List<Event.Record.Condition> conditions = parseConditions(this.conditionsField.getValue());
         if (conditions == null) return null;
         return new Event.Record.Entry(
-                Event.categoryName(CATEGORIES[this.categoryIndex]),
+                CATEGORIES[this.categoryIndex].getSerializedName(),
                 music,
                 conditions,
-                Event.priorityName(PRIORITIES[this.priorityIndex]),
+                PRIORITIES[this.priorityIndex].getSerializedName(),
                 this.replace,
                 this.sustain,
                 this.constant,
@@ -858,7 +858,7 @@ public class EventScreen extends Screen {
     }
 
     private Component categoryMessage() {
-        String category = Event.categoryName(CATEGORIES[this.categoryIndex]);
+        String category = CATEGORIES[this.categoryIndex].getSerializedName();
         String key = switch (category) {
             case "album" -> "screen.music_and_melody.tag.album";
             case "playlist" -> "screen.music_and_melody.tag.playlist";
@@ -868,7 +868,7 @@ public class EventScreen extends Screen {
     }
 
     private Component priorityMessage() {
-        return Component.translatable("screen.music_and_melody.event_editor.priority." + Event.priorityName(PRIORITIES[this.priorityIndex]));
+        return Component.translatable("screen.music_and_melody.event_editor.priority." + PRIORITIES[this.priorityIndex].getSerializedName());
     }
 
     private Component replaceMessage() {
@@ -901,14 +901,14 @@ public class EventScreen extends Screen {
 
     private static int categoryIndex(String category) {
         for (int i = 0; i < CATEGORIES.length; i++) {
-            if (Event.categoryName(CATEGORIES[i]).equals(category.toLowerCase(Locale.ROOT))) return i;
+            if (CATEGORIES[i].getSerializedName().equals(category.toLowerCase(Locale.ROOT))) return i;
         }
         return Event.CategoryType.POOL.ordinal();
     }
 
     private static int priorityIndex(String priority) {
         for (int i = 0; i < PRIORITIES.length; i++) {
-            if (Event.priorityName(PRIORITIES[i]).equals(priority.toLowerCase(Locale.ROOT))) return i;
+            if (PRIORITIES[i].getSerializedName().equals(priority.toLowerCase(Locale.ROOT))) return i;
         }
         return Event.PriorityType.LOW.ordinal();
     }
@@ -981,7 +981,7 @@ public class EventScreen extends Screen {
     }
 
     private static boolean isStringCondition(String type) {
-        return type.equals("time") || type.equals("weather") || type.equals("game_mode") || type.equals("special") || type.equals("mod_loaded") || type.equals("bossbar") || type.equals("below_version") || type.equals("player");
+        return type.equals("time") || type.equals("weather") || type.equals("game_mode") || type.equals("special") || type.equals("mod_loaded") || type.equals("bossbar") || type.equals("below_version") || type.equals("player") || type.equals("difficulty") || type.equals("near_position");
     }
 
     private static List<String> splitConditionParts(String value) {

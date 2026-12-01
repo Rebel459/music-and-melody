@@ -1,5 +1,6 @@
 package net.rebel459.music_and_melody.client;
 
+import net.minecraft.util.StringRepresentable;
 import net.rebel459.music_and_melody.client.util.AtomicFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -20,10 +21,12 @@ import net.rebel459.music_and_melody.MusicAndMelody;
 import net.rebel459.music_and_melody.client.util.SafeIdentifier;
 import net.rebel459.music_and_melody.config.MaMDataConfig;
 import net.rebel459.unified.api.core.UnifiedPlatform;
+import org.jspecify.annotations.NonNull;
+import net.rebel459.music_and_melody.client.util.EventHelper;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -195,9 +198,9 @@ public class Event {
     }
 
     public static Optional<Event> create(Record.Entry entry, Source source) {
-        CategoryType category = category(entry.category());
+        CategoryType category = byName(CategoryType.CODEC, entry.category());
         SafeIdentifier music = SafeIdentifier.parse(entry.music());
-        PriorityType priority = priority(entry.priority());
+        PriorityType priority = byName(PriorityType.CODEC, entry.priority());
 
         if (category == null || music == null || priority == null) {
             LogUtils.getLogger().warn("Invalid event music entry in " + source.id + ": " + entry);
@@ -212,14 +215,6 @@ public class Event {
         }
 
         return Optional.of(new Event(source.id, category, music, conditions, priority, entry.replace, entry.sustain, entry.constant, Math.max(1, entry.weight())));
-    }
-
-    public static String categoryName(CategoryType category) {
-        return category.name().toLowerCase(Locale.ROOT);
-    }
-
-    public static String priorityName(PriorityType priority) {
-        return priority.name().toLowerCase(Locale.ROOT);
     }
 
     public static Optional<List<Record.Condition>> parseRecordConditions(String value) {
@@ -323,7 +318,7 @@ public class Event {
     }
 
     private static Optional<Condition> condition(Record.Condition condition) {
-        ConditionType type = conditionType(condition.type());
+        ConditionType type = byName(ConditionType.CODEC, condition.type());
 
         if (type == null) {
             LogUtils.getLogger().warn("Invalid event music condition: " + condition.type());
@@ -342,7 +337,7 @@ public class Event {
                 if (parsed.isEmpty()) return Optional.empty();
                 conditions.add(parsed.get());
             }
-            return Optional.of(new Condition(type, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), conditions));
+            return Optional.of(new Condition(type, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), conditions));
         }
 
         Record.Condition.Value value = condition.value();
@@ -354,6 +349,7 @@ public class Event {
         Optional<WeatherCondition> weatherValue = Optional.empty();
         Optional<GameModeCondition> gameModeValue = Optional.empty();
         Optional<PlayerCondition> playerValue = Optional.empty();
+        Optional<DifficultyCondition> difficultyValue = Optional.empty();
         Optional<SpecialCondition> specialValue = Optional.empty();
 
         if (type == ConditionType.BELOW_Y || type == ConditionType.PVE_SCORE || type == ConditionType.PVP_SCORE) {
@@ -373,27 +369,35 @@ public class Event {
         } else {
             if (!(value instanceof Record.Condition.Value.String(String string))) return Optional.empty();
 
-            if (type == ConditionType.MOD_LOADED || type == ConditionType.BOSSBAR || type == ConditionType.BELOW_VERSION) {
+            if (type == ConditionType.MOD_LOADED || type == ConditionType.BOSSBAR || type == ConditionType.BELOW_VERSION || type == ConditionType.NEAR_POSITION) {
                 if (string.isBlank()) return Optional.empty();
+                if (type == ConditionType.NEAR_POSITION && EventHelper.NearPosition.parse(string) == null) {
+                    LogUtils.getLogger().warn("Invalid near_position value, expected \"x, z, radius\": " + string);
+                    return Optional.empty();
+                }
                 stringValue = Optional.of(string);
             } else if (type == ConditionType.TIME) {
-                TimeCondition time = time(string);
+                TimeCondition time = byName(TimeCondition.CODEC, string);
                 if (time == null) return Optional.empty();
                 timeValue = Optional.of(time);
             } else if (type == ConditionType.WEATHER) {
-                WeatherCondition weather = weather(string);
+                WeatherCondition weather = byName(WeatherCondition.CODEC, string);
                 if (weather == null) return Optional.empty();
                 weatherValue = Optional.of(weather);
             } else if (type == ConditionType.GAME_MODE) {
-                GameModeCondition gameMode = gameMode(string);
+                GameModeCondition gameMode = byName(GameModeCondition.CODEC, string);
                 if (gameMode == null) return Optional.empty();
                 gameModeValue = Optional.of(gameMode);
             } else if (type == ConditionType.PLAYER) {
-                PlayerCondition player = player(string);
+                PlayerCondition player = byName(PlayerCondition.CODEC, string);
                 if (player == null) return Optional.empty();
                 playerValue = Optional.of(player);
+            }  else if (type == ConditionType.DIFFICULTY) {
+                DifficultyCondition difficulty = byName(DifficultyCondition.CODEC, string);
+                if (difficulty == null) return Optional.empty();
+                difficultyValue = Optional.of(difficulty);
             } else if (type == ConditionType.SPECIAL) {
-                SpecialCondition event = special(string);
+                SpecialCondition event = byName(SpecialCondition.CODEC, string);
                 if (event == null) return Optional.empty();
                 specialValue = Optional.of(event);
             } else {
@@ -403,29 +407,11 @@ public class Event {
             }
         }
 
-        return Optional.of(new Condition(type, stringValue, idValue, intValue, floatValue, timeValue, weatherValue, gameModeValue, playerValue, specialValue, List.of()));
+        return Optional.of(new Condition(type, stringValue, idValue, intValue, floatValue, timeValue, weatherValue, gameModeValue, playerValue, difficultyValue, specialValue, List.of()));
     }
 
-    private static CategoryType category(String category) {
-        return switch (category.toLowerCase(Locale.ROOT)) {
-            case "album" -> CategoryType.ALBUM;
-            case "playlist" -> CategoryType.PLAYLIST;
-            case "pool" -> CategoryType.POOL;
-            case "track" -> CategoryType.TRACK;
-            case "disc" -> CategoryType.DISC;
-            default -> null;
-        };
-    }
-
-    private static PriorityType priority(String priority) {
-        return switch (priority.toLowerCase(Locale.ROOT)) {
-            case "very_low" -> PriorityType.VERY_LOW;
-            case "low" -> PriorityType.LOW;
-            case "medium" -> PriorityType.MEDIUM;
-            case "high" -> PriorityType.HIGH;
-            case "very_high" -> PriorityType.VERY_HIGH;
-            default -> null;
-        };
+    private static <E extends Enum<E> & StringRepresentable> @Nullable E byName(StringRepresentable.EnumCodec<E> codec, String name) {
+        return codec.byName(name.toLowerCase(Locale.ROOT));
     }
 
     private static DefaultState defaultState(String defaultState) {
@@ -437,97 +423,20 @@ public class Event {
     }
 
     public static boolean isKnownConditionType(String type) {
-        return conditionType(type) != null;
+        return byName(ConditionType.CODEC, type) != null;
     }
 
     public static boolean isValidStringConditionValue(String type, String value) {
-        ConditionType conditionType = conditionType(type);
+        ConditionType conditionType = byName(ConditionType.CODEC, type);
         if (conditionType == null) return false;
         return switch (conditionType) {
-            case TIME -> time(value) != null;
-            case WEATHER -> weather(value) != null;
-            case GAME_MODE -> gameMode(value) != null;
-            case PLAYER -> player(value) != null;
-            case SPECIAL -> special(value) != null;
+            case TIME -> byName(TimeCondition.CODEC, value) != null;
+            case WEATHER -> byName(WeatherCondition.CODEC, value) != null;
+            case GAME_MODE -> byName(GameModeCondition.CODEC, value) != null;
+            case PLAYER -> byName(PlayerCondition.CODEC, value) != null;
+            case DIFFICULTY -> byName(DifficultyCondition.CODEC, value) != null;
+            case SPECIAL -> byName(SpecialCondition.CODEC, value) != null;
             default -> true;
-        };
-    }
-
-    private static ConditionType conditionType(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "dimension" -> ConditionType.DIMENSION;
-            case "biome" -> ConditionType.BIOME;
-            case "biome_tag" -> ConditionType.BIOME_TAG;
-            case "structure" -> ConditionType.STRUCTURE;
-            case "structure_tag" -> ConditionType.STRUCTURE_TAG;
-            case "time" -> ConditionType.TIME;
-            case "weather" -> ConditionType.WEATHER;
-            case "game_mode" -> ConditionType.GAME_MODE;
-            case "special" -> ConditionType.SPECIAL;
-            case "all_of" -> ConditionType.ALL_OF;
-            case "any_of" -> ConditionType.ANY_OF;
-            case "not" -> ConditionType.NOT;
-            case "below_y" -> ConditionType.BELOW_Y;
-            case "mod_loaded" -> ConditionType.MOD_LOADED;
-            case "random_chance" -> ConditionType.RANDOM_CHANCE;
-            case "bossbar" -> ConditionType.BOSSBAR;
-            case "below_version" -> ConditionType.BELOW_VERSION;
-            case "album_loaded" -> ConditionType.ALBUM_LOADED;
-            case "ridden_entity" -> ConditionType.RIDDEN_ENTITY;
-            case "ridden_entity_tag" -> ConditionType.RIDDEN_ENTITY_TAG;
-            case "pve_score" -> ConditionType.PVE_SCORE;
-            case "pvp_score" -> ConditionType.PVP_SCORE;
-            case "player" -> ConditionType.PLAYER;
-            default -> null;
-        };
-    }
-
-    private static TimeCondition time(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "day" -> TimeCondition.DAY;
-            case "night" -> TimeCondition.NIGHT;
-            case "sunrise" -> TimeCondition.SUNRISE;
-            case "sunset" -> TimeCondition.SUNSET;
-            default -> null;
-        };
-    }
-
-    private static WeatherCondition weather(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "clear" -> WeatherCondition.CLEAR;
-            case "rain" -> WeatherCondition.RAIN;
-            case "thunder" -> WeatherCondition.THUNDER;
-            default -> null;
-        };
-    }
-
-    private static GameModeCondition gameMode(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "survival" -> GameModeCondition.SURVIVAL;
-            case "creative" -> GameModeCondition.CREATIVE;
-            case "adventure" -> GameModeCondition.ADVENTURE;
-            case "spectator" -> GameModeCondition.SPECTATOR;
-            default -> null;
-        };
-    }
-
-    private static PlayerCondition player(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "under_water" -> PlayerCondition.UNDER_WATER;
-            case "under_ground" -> PlayerCondition.UNDER_GROUND;
-            case "in_rain" -> PlayerCondition.IN_RAIN;
-            case "gliding" -> PlayerCondition.GLIDING;
-            case "on_rails" -> PlayerCondition.ON_RAILS;
-            default -> null;
-        };
-    }
-
-    private static SpecialCondition special(String condition) {
-        return switch (condition.toLowerCase(Locale.ROOT)) {
-            case "menu" -> SpecialCondition.MENU;
-            case "credits" -> SpecialCondition.CREDITS;
-            case "end_portal_lit" -> SpecialCondition.END_PORTAL_LIT;
-            default -> null;
         };
     }
 
@@ -574,80 +483,207 @@ public class Event {
         return slash < 0 ? path : path.substring(slash + 1);
     }
 
-    public enum PriorityType {
-        VERY_LOW,
-        LOW,
-        MEDIUM,
-        HIGH,
-        VERY_HIGH
+    public enum PriorityType implements StringRepresentable {
+        VERY_LOW("very_low"),
+        LOW("low"),
+        MEDIUM("medium"),
+        HIGH("high"),
+        VERY_HIGH("very_high");
+
+        public static final EnumCodec<PriorityType> CODEC = StringRepresentable.fromEnum(PriorityType::values);
+
+        private final String string;
+
+        PriorityType(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum CategoryType {
-        ALBUM,
-        PLAYLIST,
-        POOL,
-        TRACK,
-        DISC
+    public enum CategoryType implements StringRepresentable {
+        ALBUM("album"),
+        PLAYLIST("playlist"),
+        POOL("pool"),
+        TRACK("track"),
+        DISC("disc");
+
+        public static final EnumCodec<CategoryType> CODEC = StringRepresentable.fromEnum(CategoryType::values);
+
+        private final String string;
+
+        CategoryType(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum ConditionType {
-        DIMENSION,
-        BIOME,
-        BIOME_TAG,
-        STRUCTURE,
-        STRUCTURE_TAG,
-        TIME,
-        WEATHER,
-        GAME_MODE,
-        BELOW_Y,
-        SPECIAL,
-        ALL_OF,
-        ANY_OF,
-        NOT,
-        MOD_LOADED,
-        RANDOM_CHANCE,
-        BOSSBAR,
-        BELOW_VERSION,
-        ALBUM_LOADED,
-        RIDDEN_ENTITY,
-        RIDDEN_ENTITY_TAG,
-        PVE_SCORE,
-        PVP_SCORE,
-        PLAYER
+    public enum ConditionType implements StringRepresentable {
+        DIMENSION("dimension"),
+        BIOME("biome"),
+        BIOME_TAG("biome_tag"),
+        STRUCTURE("structure"),
+        STRUCTURE_TAG("structure_tag"),
+        TIME("time"),
+        WEATHER("weather"),
+        GAME_MODE("game_mode"),
+        BELOW_Y("below_y"),
+        SPECIAL("special"),
+        ALL_OF("all_of"),
+        ANY_OF("any_of"),
+        NOT("not"),
+        MOD_LOADED("mod_loaded"),
+        RANDOM_CHANCE("random_chance"),
+        BOSSBAR("bossbar"),
+        BELOW_VERSION("below_version"),
+        ALBUM_LOADED("album_loaded"),
+        RIDDEN_ENTITY("ridden_entity"),
+        RIDDEN_ENTITY_TAG("ridden_entity_tag"),
+        PVE_SCORE("pve_score"),
+        PVP_SCORE("pvp_score"),
+        PLAYER("player"),
+        DIFFICULTY("difficulty"),
+        NEAR_POSITION("near_position");
+
+        public static final EnumCodec<ConditionType> CODEC = StringRepresentable.fromEnum(ConditionType::values);
+
+        private final String string;
+
+        ConditionType(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum TimeCondition {
-        DAY,
-        NIGHT,
-        SUNRISE,
-        SUNSET
+    public enum TimeCondition implements StringRepresentable {
+        DAY("day"),
+        NIGHT("night"),
+        SUNRISE("sunrise"),
+        SUNSET("sunset");
+
+        public static final EnumCodec<TimeCondition> CODEC = StringRepresentable.fromEnum(TimeCondition::values);
+
+        private final String string;
+
+        TimeCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum WeatherCondition {
-        CLEAR,
-        RAIN,
-        THUNDER
+    public enum WeatherCondition implements StringRepresentable {
+        CLEAR("clear"),
+        RAIN("rain"),
+        THUNDER("thunder");
+
+        public static final EnumCodec<WeatherCondition> CODEC = StringRepresentable.fromEnum(WeatherCondition::values);
+
+        private final String string;
+
+        WeatherCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum GameModeCondition {
-        SURVIVAL,
-        CREATIVE,
-        ADVENTURE,
-        SPECTATOR
+    public enum GameModeCondition implements StringRepresentable {
+        SURVIVAL("survival"),
+        CREATIVE("creative"),
+        ADVENTURE("adventure"),
+        SPECTATOR("spectator");
+
+        public static final EnumCodec<GameModeCondition> CODEC = StringRepresentable.fromEnum(GameModeCondition::values);
+
+        private final String string;
+
+        GameModeCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum PlayerCondition {
-        UNDER_WATER,
-        UNDER_GROUND,
-        IN_RAIN,
-        GLIDING,
-        ON_RAILS
+    public enum PlayerCondition implements StringRepresentable {
+        UNDER_WATER("under_water"),
+        UNDER_GROUND("under_ground"),
+        IN_RAIN("in_rain"),
+        GLIDING("gliding"),
+        ON_RAILS("on_rails");
+
+        public static final EnumCodec<PlayerCondition> CODEC = StringRepresentable.fromEnum(PlayerCondition::values);
+
+        private final String string;
+
+        PlayerCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
-    public enum SpecialCondition {
-        MENU,
-        CREDITS,
-        END_PORTAL_LIT
+    public enum SpecialCondition implements StringRepresentable {
+        MENU("menu"),
+        CREDITS("credits"),
+        END_PORTAL_LIT("end_portal_lit"),
+        HARDCORE("hardcore");
+
+        public static final EnumCodec<SpecialCondition> CODEC = StringRepresentable.fromEnum(SpecialCondition::values);
+
+        private final String string;
+
+        SpecialCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
+    }
+
+    public enum DifficultyCondition implements StringRepresentable {
+        PEACEFUL("peaceful"),
+        EASY("easy"),
+        NORMAL("normal"),
+        HARD("hard");
+
+        public static final EnumCodec<DifficultyCondition> CODEC = StringRepresentable.fromEnum(DifficultyCondition::values);
+
+        private final String string;
+
+        DifficultyCondition(String string) {
+            this.string = string;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.string;
+        }
     }
 
     private enum DefaultState {
@@ -854,6 +890,7 @@ public class Event {
             Optional<WeatherCondition> weatherValue,
             Optional<GameModeCondition> gameModeValue,
             Optional<PlayerCondition> playerValue,
+            Optional<DifficultyCondition> difficultyValue,
             Optional<SpecialCondition> specialValue,
             List<Condition> conditions
     ) {}
